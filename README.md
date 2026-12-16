@@ -2,9 +2,31 @@
 
 > **B.Tech Final Year Project — Computer Networks**
 
-**Peer/Link** is a production-grade, browser-based peer-to-peer file transfer application. It uses **WebRTC** for direct device-to-device connectivity, a **Node.js WebSocket signaling server** for connection brokering, and **AES-256-GCM end-to-end encryption** so that transferred data is never readable by the server or any intermediary. When direct peer connectivity is impossible (strict firewalls, symmetric NAT), the app automatically falls back to an encrypted **WebSocket relay** through the signaling server — the server still cannot decrypt the data.
+Peer/Link transfers files between browsers. A Node.js signaling service helps the peers connect over WebRTC. If a direct connection fails, an encrypted WebSocket relay carries the file chunks instead.
 
----
+[Run locally](#-setup--local-development) · [Review the security model](#-security-model) · [Run the tests](#-testing)
+
+## What happens during a transfer?
+
+~~~mermaid
+sequenceDiagram
+    participant S as Sender
+    participant R as Signaling service
+    participant D as Recipient
+    S->>R: Start a session
+    D->>R: Join the session
+    R-->>S: Exchange connection details
+    R-->>D: Exchange connection details
+    alt Direct connection available
+        S->>D: Encrypted WebRTC chunks
+    else Relay required
+        S->>R: Encrypted chunks
+        R->>D: Forward chunks over WebSocket
+    end
+    D->>D: Reassemble and verify the file hash
+~~~
+
+AES-GCM protects individual chunks. The final hash checks the reconstructed file. A matching hash alone cannot establish who sent the file. Use non-sensitive sample files when evaluating this course project.
 
 ## Table of Contents
 
