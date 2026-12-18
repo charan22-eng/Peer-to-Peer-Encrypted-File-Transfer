@@ -12,7 +12,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'npm run dev -- --host 127.0.0.1',
+      command: 'npm run dev -- --host 127.0.0.1 --strictPort',
+      env: { VITE_SIGNALING_URL: 'ws://127.0.0.1:8080' },
       url: 'http://127.0.0.1:5173',
       reuseExistingServer: !process.env.CI,
     },
@@ -23,6 +24,7 @@ export default defineConfig({
     },
   ],
   projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'msedge',
       use: { ...devices['Desktop Edge'], channel: 'msedge' },

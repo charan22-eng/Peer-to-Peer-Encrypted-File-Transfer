@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
 
@@ -30,3 +29,12 @@ jobs:
       
     - name: Typecheck & Build Client
       run: cd client && npm run build
+
+    - name: Install Chromium
+      working-directory: client
+      run: npx playwright install --with-deps chromium
+
+    - name: Verify encrypted transfers, recovery and corruption handling
+      working-directory: client
+      timeout-minutes: 10
+      run: npx playwright test --project=chromium --workers=1 --retries=0 --reporter=list

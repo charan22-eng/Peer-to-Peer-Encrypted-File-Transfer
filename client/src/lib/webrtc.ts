@@ -23,6 +23,8 @@ export class WebRTCManager {
   
   private receiveBuffer: ArrayBuffer[] = [];
   private expectedFileHash = '';
+  private expectedSize = 0;
+  private receivedSize = 0;
   private expectedFileName = '';
   private expectedFileMime = '';
   
@@ -368,7 +370,11 @@ export class WebRTCManager {
           });
 
           this.batchZip = new Zip((err, data, final) => {
-            if (err) console.error('Zip error', err);
+            if (err) {
+              this.batchHadFailure = true;
+              console.error('Zip error', err);
+              return;
+            }
             if (this.opfsWritable) {
               this.batchWritePromise = this.batchWritePromise.then(async () => {
                 await this.opfsWritable?.write(data);
@@ -411,7 +417,10 @@ export class WebRTCManager {
             console.error('Transfer already in progress');
             continue;
           }
-          this.expectedFileName = msg.name;
+          if (!Number.isSafeInteger(msg.size) || msg.size < 0) throw new Error('Invalid transfer size');
+          this.expectedSize = msg.size;
+          this.receivedSize = 0;
+          if (!this.isBatch) this.expectedFileName = msg.name;
           this.expectedFileMime = msg.mime;
           this.expectedFileHash = msg.hash || ''; // Hash might come later
           this.receiveBuffer = [];
@@ -477,12 +486,13 @@ export class WebRTCManager {
             }
           }
 
+          this.receivedSize = existingSize;
           this.sendAppMessage({ type: 'file-offset', offset: existingSize });
         } else if (msg.type === 'file-hash') {
           this.expectedFileHash = msg.hash;
         } else if (msg.type === 'file-done') {
           const fileHash = this.receiveHasher ? this.receiveHasher.digest('hex') : '';
-          const verified = fileHash === this.expectedFileHash;
+          const verified = this.receivedSize === this.expectedSize && fileHash === this.expectedFileHash;
           if (!verified) {
             console.warn(`Hash mismatch! Expected: ${this.expectedFileHash}, Got: ${fileHash}`);
           }
@@ -501,6 +511,11 @@ export class WebRTCManager {
             this.receiveHasher = null;
           }
         } else if (msg.type === 'batch-done') {
+          const transfer = useStore.getState().transfer;
+          if (!this.isBatch || this.receiveHasher || this.batchCompletedFiles !== transfer.batchTotalFiles ||
+              transfer.bytesTransferred !== transfer.fileSize) {
+            this.batchHadFailure = true;
+          }
           if (this.batchZip) {
             this.batchZip.end();
           }
@@ -555,9 +570,11 @@ export class WebRTCManager {
             throw new Error(`Decryption failed: ${String(e)}`);
           }
 
-        if (this.receiveHasher) {
-          this.receiveHasher.update(new Uint8Array(chunkData));
+        if (!this.receiveHasher || this.receivedSize + chunkData.byteLength > this.expectedSize) {
+          throw new Error('Unexpected file bytes');
         }
+        this.receivedSize += chunkData.byteLength;
+        this.receiveHasher.update(new Uint8Array(chunkData));
 
         if (this.isBatch && this.currentZipFile) {
           this.currentZipFile.push(new Uint8Array(chunkData), false);
@@ -586,6 +603,7 @@ export class WebRTCManager {
 
     if (this.opfsWritable && this.opfsFileHandle) {
       await this.opfsWritable.close();
+      this.opfsWritable = null;
       fileToHash = await this.opfsFileHandle.getFile() as unknown as File;
       finalBlob = fileToHash;
     } else {
@@ -599,6 +617,7 @@ export class WebRTCManager {
       verified = computedHash === this.expectedFileHash;
     }
     
+    verified = verified && finalBlob.size === this.expectedSize;
     useStore.getState().updateTransfer({ verified, stage: 'complete' });
     
     // Acknowledge to sender
@@ -612,8 +631,10 @@ export class WebRTCManager {
       a.download = this.expectedFileName;
       a.click();
       URL.revokeObjectURL(url);
-      
-      // Clean up OPFS part file
+    }
+
+    // A corrupt prefix must not poison every subsequent retry of the same file.
+    if (this.opfsFileHandle) {
       try {
         if (navigator.storage && navigator.storage.getDirectory) {
           const dir = await navigator.storage.getDirectory();
@@ -824,6 +845,8 @@ export class WebRTCManager {
     for (let i = 0; i < files.length; i++) {
        useStore.getState().updateTransfer({ batchCurrentIndex: i + 1 });
        await this.sendFile(files[i], true);
+       if (!this.isSendingBatch) return;
+       if (!this.batchSendVerified) break;
     }
     
     this.sendAppMessage({ type: 'batch-done' });
@@ -876,13 +899,17 @@ export class WebRTCManager {
 
     let startOffset = 0;
     const offsetPromise = new Promise<number>((resolve) => {
-      this.offsetResolver = resolve;
-      setTimeout(() => {
-        if (this.offsetResolver) {
+      const complete = (offset: number) => {
+        clearTimeout(timer);
+        resolve(offset);
+      };
+      const timer = setTimeout(() => {
+        if (this.offsetResolver === complete) {
           this.offsetResolver = null;
-          resolve(0);
+          resolve(-1);
         }
-      }, 5000);
+      }, 30000);
+      this.offsetResolver = complete;
     });
     
     this.sendAppMessage({
@@ -903,7 +930,12 @@ export class WebRTCManager {
 
     useStore.getState().updateTransfer({ stage: 'transferring' });
 
-    let offset = Math.max(0, Math.min(startOffset, file.size));
+    if (!Number.isSafeInteger(startOffset) || startOffset < 0 || startOffset > file.size) {
+      useStore.getState().updateTransfer({ stage: 'error', verified: false });
+      if (isBatch) this.batchSendVerified = false;
+      return;
+    }
+    let offset = startOffset;
     useStore.getState().updateTransfer({ bytesTransferred: offset });
 
     let resultPromise: Promise<void> | null = null;
@@ -1011,8 +1043,16 @@ export class WebRTCManager {
     this.iceCandidateQueue = [];
     this.messageQueue = [];
     this.isProcessingMessage = false;
+    this.offsetResolver?.(-1);
     this.offsetResolver = null;
+    this.batchResultResolver?.();
     this.batchResultResolver = null;
+    const pending = this.opfsWritable;
+    this.opfsWritable = null;
+    if (pending) {
+      // OPFS commits writes on close. Preserve only single-file prefixes.
+      void (this.isBatch ? pending.abort() : pending.close()).catch(() => {});
+    }
     this.receiveHasher = null;
     this.isBatch = false;
     this.isSendingBatch = false;

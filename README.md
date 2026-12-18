@@ -624,14 +624,28 @@ cd server
 node test_turn.js
 ```
 
-### End-to-End Playwright Test
+### Transfer reliability
+
+The [Playwright suite](client/e2e/transfer.spec.ts) uses independent browser contexts with a local Vite client and signaling service. From the repository root with Node 22 or 24, run the following.
 
 ```bash
+npm ci --prefix server
 cd client
-npx playwright test
+npm ci
+npx playwright install chromium
+npx playwright test --project=chromium --workers=1 --retries=0 --reporter=list
 ```
 
-Tests the full multi-tab transfer flow in a browser.
+Use `--project=msedge` for an installed Microsoft Edge browser. Keep ports 5173 and 8080 available.
+
+| Scenario | Pass condition |
+| --- | --- |
+| 3 MiB binary file | Both peers report verification and an independent SHA-256 of the download matches the input. |
+| ZIP with four entries | Extracted names and hashes match for 16,383, 16,384, 16,385 and 262,144 bytes. |
+| Sender disconnect | Pause after one real storage write, close the sender, reconnect and verify a seek to byte 16,384. Check the final download and removal of the partial file. |
+| Corrupt partial file | Both peers report a mismatch. No download starts and the invalid prefix is removed. |
+
+Resume depends on the receiver retaining its origin-private storage and committing the partial write. A browser crash or clearing site data can lose the prefix. These loopback checks do not measure public-network throughput, TURN availability or cross-device success rates.
 
 ### Manual Cross-Device Test
 
