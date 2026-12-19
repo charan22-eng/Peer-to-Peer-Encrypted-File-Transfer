@@ -465,6 +465,10 @@ export class WebRTCManager {
               if (existingSize > 0) await this.opfsWritable.seek(existingSize);
             }
           } catch {
+            // A file handle can exist even when opening or seeking its writer failed.
+            if (this.opfsWritable) await this.opfsWritable.abort().catch(() => {});
+            this.opfsWritable = null;
+            this.opfsFileHandle = null;
             existingSize = 0;
           }
 
@@ -520,25 +524,14 @@ export class WebRTCManager {
             this.batchZip.end();
           }
           await this.batchWritePromise;
-          useStore.getState().updateTransfer({ stage: 'complete', verified: !this.batchHadFailure });
-           
           if (!this.batchHadFailure) {
-            let finalBlob: Blob;
-            if (this.opfsFileHandle) {
-              finalBlob = await this.opfsFileHandle.getFile();
-            } else {
-              const batchParts = this.batchBuffer.map(chunk => chunk.slice().buffer as ArrayBuffer);
-              finalBlob = new Blob(batchParts, { type: 'application/zip' });
-            }
-            if (finalBlob.size > 0) {
-              const objectUrl = URL.createObjectURL(finalBlob);
-              const a = document.createElement('a');
-              a.href = objectUrl;
-              a.download = this.expectedFileName;
-              a.click();
-              URL.revokeObjectURL(objectUrl);
-            }
+            const archive = this.opfsFileHandle
+              ? await this.opfsFileHandle.getFile()
+              : new Blob(this.batchBuffer.map(chunk => chunk.slice().buffer as ArrayBuffer), { type: 'application/zip' });
+            await this.downloadVerified(archive, 'application/zip');
           }
+          await this.removePartial();
+          useStore.getState().updateTransfer({ stage: 'complete', verified: !this.batchHadFailure });
           this.batchBuffer = [];
           this.isBatch = false;
         } else if (msg.type === 'file-result') {
@@ -597,55 +590,50 @@ export class WebRTCManager {
     }
   }
 
-  private async finishReceive(preVerified?: boolean) {
-    let fileToHash: File;
-    let finalBlob: Blob;
+  private async downloadVerified(source: Blob, mime: string) {
+    // A File from OPFS becomes unreadable when its entry is removed. Stream it into
+    // a browser-managed Blob before cleanup, without building a JS byte array.
+    const blob = this.opfsFileHandle
+      ? await new Response(source.stream(), { headers: { 'Content-Type': mime || 'application/octet-stream' } }).blob()
+      : source;
+    if (blob.size !== source.size) throw new Error('Incomplete download snapshot');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = this.expectedFileName;
+    link.click();
+    // The browser starts reading asynchronously after click returns.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
 
-    if (this.opfsWritable && this.opfsFileHandle) {
-      await this.opfsWritable.close();
-      this.opfsWritable = null;
-      fileToHash = await this.opfsFileHandle.getFile() as unknown as File;
-      finalBlob = fileToHash;
-    } else {
-      finalBlob = new Blob(this.receiveBuffer, { type: this.expectedFileMime });
-      fileToHash = new File([finalBlob], this.expectedFileName, { type: this.expectedFileMime });
-    }
-
-    let verified = preVerified;
-    if (verified === undefined) {
-      const computedHash = await hashFileStream(fileToHash);
-      verified = computedHash === this.expectedFileHash;
-    }
-    
-    verified = verified && finalBlob.size === this.expectedSize;
-    useStore.getState().updateTransfer({ verified, stage: 'complete' });
-    
-    // Acknowledge to sender
-    this.sendAppMessage({ type: 'file-result', verified, receivedSize: useStore.getState().transfer.bytesTransferred });
-
-    if (verified) {
-      // Trigger download
-      const url = URL.createObjectURL(finalBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = this.expectedFileName;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    // A corrupt prefix must not poison every subsequent retry of the same file.
-    if (this.opfsFileHandle) {
-      try {
-        if (navigator.storage && navigator.storage.getDirectory) {
-          const dir = await navigator.storage.getDirectory();
-          await dir.removeEntry(`${this.expectedFileName}_${this.expectedFileHash}.part`);
-        }
-      } catch (e) {
-        console.warn('Failed to cleanup OPFS file', e);
-      }
+  private async removePartial() {
+    const handle = this.opfsFileHandle;
+    this.opfsFileHandle = null;
+    if (!handle) return;
+    try {
+      const dir = await navigator.storage.getDirectory();
+      await dir.removeEntry(handle.name);
+    } catch (error) {
+      console.warn('Failed to clean up OPFS file', error);
     }
   }
 
+  private async finishReceive(hashMatches: boolean) {
+    if (this.opfsWritable) {
+      await this.opfsWritable.close();
+      this.opfsWritable = null;
+    }
+    const source = this.opfsFileHandle
+      ? await this.opfsFileHandle.getFile()
+      : new Blob(this.receiveBuffer, { type: this.expectedFileMime });
+    const verified = hashMatches && source.size === this.expectedSize;
+    if (verified) await this.downloadVerified(source, this.expectedFileMime);
+    // A corrupt prefix must not poison every subsequent retry of the same file.
+    await this.removePartial();
+    this.receiveBuffer = [];
+    useStore.getState().updateTransfer({ verified, stage: 'complete' });
+    this.sendAppMessage({ type: 'file-result', verified, receivedSize: source.size });
+  }
   private async createOffer() {
     if (!this.pc) return;
     const offer = await this.pc.createOffer();

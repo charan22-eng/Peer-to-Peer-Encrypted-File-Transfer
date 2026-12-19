@@ -644,6 +644,9 @@ Use `--project=msedge` for an installed Microsoft Edge browser. Keep ports 5173 
 | ZIP with four entries | Extracted names and hashes match for 16,383, 16,384, 16,385 and 262,144 bytes. |
 | Sender disconnect | Pause after one real storage write, close the sender, reconnect and verify a seek to byte 16,384. Check the final download and removal of the partial file. |
 | Corrupt partial file | Both peers report a mismatch. No download starts and the invalid prefix is removed. |
+| Storage writer unavailable | Simulate a quota error after the file handle opens and compare the in-memory download with the original. |
+
+The receiver copies completed storage-backed files into a browser-managed Blob before removing the temporary file. This avoids a race where the browser reports a successful hash check and then cancels the download when its source disappears. The copy can temporarily require extra storage up to the size of the download. Object URLs are released after a one-minute grace period.
 
 Resume depends on the receiver retaining its origin-private storage and committing the partial write. A browser crash or clearing site data can lose the prefix. These loopback checks do not measure public-network throughput, TURN availability or cross-device success rates.
 

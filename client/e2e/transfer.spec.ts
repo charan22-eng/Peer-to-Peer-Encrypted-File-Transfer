@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 
-test.setTimeout(120_000);
+test.setTimeout(240_000);
 const origin = 'http://127.0.0.1:5173';
 const chunk = 16384;
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
@@ -14,6 +14,8 @@ function fixture(name: string, size: number) {
 }
 
 async function pair(sender: Page, receiver: Page, files: ReturnType<typeof fixture>[]) {
+  // Keep software WebGL rendering bounded on CPU-only runners.
+  for (const page of [sender, receiver]) await page.setViewportSize({ width: 760, height: 600 });
   await Promise.all([sender.goto(origin), receiver.goto(origin)]);
   const send = sender.getByRole('button', { name: 'Send', exact: true });
   await send.click();
@@ -122,5 +124,18 @@ test('corrupt prefix fails verification, produces no download and is discarded',
   }
   await expect.poll(() => partialSize(page, key)).toBe(-1);
   expect(downloads).toBe(0);
+  await sender.close();
+});
+
+test('unavailable disk writer falls back to the received bytes in memory', async ({ browser, page }) => {
+  const sender = await browser.newPage();
+  const file = fixture('fallback.bin', chunk + 1);
+  await pair(sender, page, [file]);
+  await page.evaluate(() => {
+    FileSystemFileHandle.prototype.createWritable = async function () {
+      throw new DOMException('Simulated storage limit', 'QuotaExceededError');
+    };
+  });
+  expect(digest(await download(sender, page))).toBe(digest(file.buffer));
   await sender.close();
 });
