@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ScrollControls, Scroll } from '@react-three/drei';
 import { EffectComposer, Bloom } from '@react-three/postprocessing';
@@ -5,6 +6,12 @@ import { PeerLink } from './PeerLink';
 import { Interface } from './Interface';
 
 export function Scene() {
+  // Keep the transfer surface usable on machines without WebGL acceleration.
+  // Sample once at mount so an OS preference change cannot interrupt a transfer.
+  const [compact] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (compact) {
+    return <main className="h-screen overflow-y-auto"><Interface compact /></main>;
+  }
   return (
     <div id="canvas-container">
       <Canvas camera={{ position: [0, 0, 10], fov: 35 }}>

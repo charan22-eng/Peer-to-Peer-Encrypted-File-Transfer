@@ -3,7 +3,7 @@ import { useStore } from '../store/useStore';
 import { webrtc } from '../lib/webrtc';
 import { LucideUpload, LucideWifi, LucideWifiOff, LucideShieldCheck, LucideFile, LucideLoader2, LucideAlertCircle, LucideTerminal, LucideCopy } from 'lucide-react';
 
-export function Interface() {
+export function Interface({ compact = false }: { compact?: boolean }) {
   const store = useStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showDebug, setShowDebug] = useState(false);
@@ -299,13 +299,15 @@ export function Interface() {
   return (
     <div className="w-screen flex flex-col items-center pointer-events-none">
       
-      {/* Page 1: Hero */}
+      {compact ? (
+        <h1 className="mt-6 text-2xl font-bold">Peer<span className="text-[var(--color-brand-primary)]">/</span>Link</h1>
+      ) : <>
       <section className="w-full h-screen flex flex-col items-center justify-center text-center p-8">
         <h1 className="text-6xl font-bold tracking-tighter mb-4 pointer-events-auto">
           Peer<span className="text-[var(--color-brand-primary)]">/</span>Link
         </h1>
         <p className="text-xl text-[var(--color-text-secondary)] max-w-lg pointer-events-auto">
-          Hyper-fast, secure, and limitless peer-to-peer file transfer directly in your browser. No servers in the middle.
+          Send encrypted files between browsers. If a direct connection fails, a relay forwards the encrypted chunks.
         </p>
         <div className="mt-12 text-[var(--color-text-muted)] animate-pulse pointer-events-auto">
           Scroll to begin
@@ -316,8 +318,8 @@ export function Interface() {
       <section className="w-full h-screen">
       </section>
 
-      {/* Page 3: App Interface */}
-      <section className="w-full h-screen flex flex-col items-center justify-center p-8">
+      </>}
+      <section className={compact ? "w-full flex justify-center p-4" : "w-full h-screen flex flex-col items-center justify-center p-8"}>
         <div className="w-full max-w-md bg-[var(--color-surface-overlay)] backdrop-blur-xl border border-white/10 p-8 rounded-3xl shadow-2xl pointer-events-auto transition-all duration-300 relative">
           
           {/* Header */}

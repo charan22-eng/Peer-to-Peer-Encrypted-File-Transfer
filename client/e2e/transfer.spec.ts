@@ -14,7 +14,9 @@ function fixture(name: string, size: number) {
 }
 
 async function pair(sender: Page, receiver: Page, files: ReturnType<typeof fixture>[]) {
-  // Keep software WebGL rendering bounded on CPU-only runners.
+  // CI exercises the same transfer UI without software-rendering the decorative 3D scene.
+  const reducedMotion = process.env.PEERLINK_ANIMATED === '1' ? 'no-preference' : 'reduce';
+  for (const peer of [sender, receiver]) await peer.emulateMedia({ reducedMotion });
   for (const page of [sender, receiver]) await page.setViewportSize({ width: 760, height: 600 });
   await Promise.all([sender.goto(origin), receiver.goto(origin)]);
   const send = sender.getByRole('button', { name: 'Send', exact: true });

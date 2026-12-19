@@ -636,7 +636,7 @@ npx playwright install chromium
 npx playwright test --project=chromium --workers=1 --retries=0 --reporter=list
 ```
 
-Use `--project=msedge` for an installed Microsoft Edge browser. Keep ports 5173 and 8080 available.
+Use `--project=msedge` for an installed Microsoft Edge browser. Keep ports 5173 and 8080 available. The suite uses the reduced-motion view to avoid software WebGL rendering on CI runners. Set `PEERLINK_ANIMATED=1` to exercise the 3D view. Both views use the same transfer controls and protocol.
 
 | Scenario | Pass condition |
 | --- | --- |
