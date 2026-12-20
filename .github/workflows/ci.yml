@@ -7,6 +7,10 @@ on:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
     runs-on: ubuntu-latest
 
     steps:
@@ -30,11 +34,11 @@ jobs:
     - name: Typecheck & Build Client
       run: cd client && npm run build
 
-    - name: Install Chromium and Firefox
+    - name: Install ${{ matrix.browser }}
       working-directory: client
-      run: npx playwright install --with-deps chromium firefox
+      run: npx playwright install --with-deps ${{ matrix.browser }}
 
     - name: Verify encrypted transfers, recovery and corruption handling
       working-directory: client
-      timeout-minutes: 18
-      run: npx playwright test --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+      timeout-minutes: 10
+      run: npx playwright test --project=${{ matrix.browser }} --workers=1 --retries=0 --reporter=list

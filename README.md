@@ -632,9 +632,11 @@ The [Playwright suite](client/e2e/transfer.spec.ts) uses independent browser con
 npm ci --prefix server
 cd client
 npm ci
-npx playwright install chromium
+npx playwright install chromium firefox
 npx playwright test --project=chromium --workers=1 --retries=0 --reporter=list
 ```
+
+Run the same command with `--project=firefox` in a separate invocation. CI runs each browser against its own signaling server. Each suite opens six rooms, so sharing a server can exceed its ten-room per minute limit. These loopback tests cover separate browser engines on one host. They do not measure performance across physical networks.
 
 Use `--project=msedge` for an installed Microsoft Edge browser. Keep ports 5173 and 8080 available. The suite uses the reduced-motion view to avoid software WebGL rendering on CI runners. Set `PEERLINK_ANIMATED=1` to exercise the 3D view. Both views use the same transfer controls and protocol.
 
