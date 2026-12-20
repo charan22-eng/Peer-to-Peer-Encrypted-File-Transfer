@@ -30,11 +30,11 @@ jobs:
     - name: Typecheck & Build Client
       run: cd client && npm run build
 
-    - name: Install Chromium
+    - name: Install Chromium and Firefox
       working-directory: client
-      run: npx playwright install --with-deps chromium
+      run: npx playwright install --with-deps chromium firefox
 
     - name: Verify encrypted transfers, recovery and corruption handling
       working-directory: client
-      timeout-minutes: 10
-      run: npx playwright test --project=chromium --workers=1 --retries=0 --reporter=list
+      timeout-minutes: 18
+      run: npx playwright test --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
