@@ -636,7 +636,9 @@ npx playwright install chromium firefox
 npx playwright test --project=chromium --workers=1 --retries=0 --reporter=list
 ```
 
-Run the same command with `--project=firefox` in a separate invocation. CI runs each browser against its own signaling server. Each suite opens six rooms, so sharing a server can exceed its ten-room per minute limit. These loopback tests cover separate browser engines on one host. They do not measure performance across physical networks.
+Run the same command with `--project=firefox` in a separate invocation. CI runs each browser against its own signaling server. Each suite opens eight rooms, so sharing a server can exceed its ten-room per minute limit. These loopback tests cover separate browser engines on one host. They do not measure performance across physical networks.
+
+The [mixed-engine tests](https://github.com/charan22-eng/Peer-to-Peer-Encrypted-File-Transfer/actions/runs/50680402913) send 262,161 bytes in both directions between Firefox and Chromium. The direct test observes binary data-channel frames. The fallback test suppresses WebRTC session descriptions and ICE candidates, leaving the signaling server, consent flow, encryption and WebSocket relay intact. Each test verifies the downloaded bytes and checks that only the expected transport carried file chunks. Both browsers run on one host.
 
 Use `--project=msedge` for an installed Microsoft Edge browser. Keep ports 5173 and 8080 available. The suite uses the reduced-motion view to avoid software WebGL rendering on CI runners. Set `PEERLINK_ANIMATED=1` to exercise the 3D view. Both views use the same transfer controls and protocol.
 
