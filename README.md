@@ -1,6 +1,6 @@
 # Peer/Link — Peer-to-Peer Encrypted File Transfer
 
-> **B.Tech Final Year Project — Computer Networks**
+> **WebRTC file transfer with encrypted chunks and resumable downloads**
 
 Peer/Link transfers files between browsers. A Node.js signaling service helps the peers connect over WebRTC. If a direct connection fails, an encrypted WebSocket relay carries the file chunks instead.
 
@@ -46,9 +46,9 @@ AES-GCM protects individual chunks. The final hash checks the reconstructed file
 10. [Deployment to Production](#-deployment-to-production)
 11. [Environment Variables Reference](#-environment-variables-reference)
 12. [Testing](#-testing)
-13. [Computer Networking Concepts (Viva Preparation)](#-computer-networking-concepts-viva-preparation)
+13. [Computer Networking Concepts](#-computer-networking-concepts)
 14. [Troubleshooting](#-troubleshooting)
-15. [License](#-license)
+15. [Project background](#-project-background)
 
 ---
 
@@ -663,7 +663,7 @@ Resume depends on the receiver retaining its origin-private storage and committi
 
 ---
 
-## 🧠 Computer Networking Concepts (Viva Preparation)
+## 🧠 Computer Networking Concepts
 
 ### What is WebRTC?
 
@@ -799,6 +799,6 @@ The CORS configuration doesn't include your origin. The server allows:
 
 ---
 
-## 📄 License
+## 📄 Project background
 
-This project is part of a B.Tech Computer Networks final year project.
+I built Peer/Link as a B.Tech computer networks project to study peer connections, transfer recovery and file integrity.
