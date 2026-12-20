@@ -34,9 +34,9 @@ jobs:
     - name: Typecheck & Build Client
       run: cd client && npm run build
 
-    - name: Install ${{ matrix.browser }}
+    - name: Install both engines for cross-browser transfers
       working-directory: client
-      run: npx playwright install --with-deps ${{ matrix.browser }}
+      run: npx playwright install --with-deps chromium firefox
 
     - name: Verify encrypted transfers, recovery and corruption handling
       working-directory: client

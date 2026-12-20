@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, chromium, firefox, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
@@ -141,3 +141,49 @@ test('unavailable disk writer falls back to the received bytes in memory', async
   expect(digest(await download(sender, page))).toBe(digest(file.buffer));
   await sender.close();
 });
+
+for (const route of ['direct', 'relay'] as const) {
+  test('mixed browser engines preserve bytes over ' + route, async ({ page, browserName }) => {
+    const other = await (browserName === 'firefox' ? chromium : firefox).launch();
+    try {
+      const sender = await other.newPage();
+      // Observe actual data frames. Suppress only connection negotiation in
+      // the fallback case. Key exchange, consent and the relay remain real.
+      await sender.addInitScript(forceRelay => {
+        const stats = { direct: 0, relay: 0, suppressed: 0 };
+        Object.assign(window, { pathStats: stats });
+        const wsSend = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === 'string') {
+            const message = JSON.parse(data);
+            if (message.type === 'signal') {
+              if (forceRelay && (message.payload.sdp || message.payload.candidate)) {
+                stats.suppressed++;
+                return;
+              }
+              if (message.payload.relayType === 'chunk') stats.relay++;
+            }
+          }
+          return wsSend.call(this, data);
+        };
+        const send = RTCDataChannel.prototype.send;
+        RTCDataChannel.prototype.send = function (data) {
+          if (typeof data !== 'string') stats.direct++;
+          return Reflect.apply(send, this, [data]);
+        };
+      }, route === 'relay');
+      const file = fixture('mixed.bin', 16 * chunk + 17);
+      await pair(sender, page, [file]);
+      const received = await download(sender, page);
+      expect(digest(received)).toBe(digest(file.buffer));
+      const counters = await sender.evaluate(() => (window as unknown as {
+        pathStats: { direct: number; relay: number; suppressed: number }
+      }).pathStats);
+      expect(counters[route]).toBeGreaterThan(0);
+      expect(counters[route === 'relay' ? 'direct' : 'relay']).toBe(0);
+      if (route === 'relay') expect(counters.suppressed).toBeGreaterThan(0);
+    } finally {
+      await other.close();
+    }
+  });
+}
